@@ -1,0 +1,18 @@
+# Investigation notes / findings — kept local, not tracked
+/docs/
+
+# Local WiFi credentials (copy src/wifi_secrets.example.h -> src/wifi_secrets.h)
+src/wifi_secrets.h
+
+# PlatformIO build output
+.pio/
+
+# VS Code Local History (this is a nested git repo — never track it)
+hardware/.history/
+
+# KiCad autosave / lock / backup churn
+*.lck
+*-backups/
+*-bak/
+_autosave-*
+fp-info-cache
