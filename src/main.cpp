@@ -468,12 +468,15 @@ static const uint32_t AN_TOL         = 3;     // slop so a break is still caught
 // builder into the shared snapshot, and drop a throttled DMX marker into the packet log (~1/s, so a
 // 40 Hz stream doesn't flood it). Cheap: one 512-byte copy at the frame boundary (~40x/s).
 static void anPublishDmx(uint32_t slots) {
+  if (g_dmxBuild[0] != 0x00) return;           // only real DMX frames feed the channel view; skip RDM
+                                               // requests (start code 0xCC) and break-less DISC
+                                               // responses so discovery can't paint garbage into it.
   uint16_t ch = slots ? (uint16_t)(slots - 1) : 0; if (ch > 512) ch = 512;
   g_dmxSC = g_dmxBuild[0];
   for (uint16_t i = 0; i < ch; i++) g_dmxVals[i] = g_dmxBuild[i + 1];
   g_dmxChans = ch; g_dmxSeq++;
   const uint32_t now = millis();
-  if (g_dmxSC == 0x00 && now - g_dmxLastCapMs >= 1000) {
+  if (now - g_dmxLastCapMs >= 1000) {          // (already known to be a DMX frame here)
     g_dmxLastCapMs = now;
     const uint8_t x[4] = { g_dmxSC, (uint8_t)ch, (uint8_t)(ch >> 8), (uint8_t)(uint32_t)g_anRefreshHz };
     capPush(0, 0, 0, NULL, NULL, x, 4, 0, 0);
