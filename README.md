@@ -117,3 +117,6 @@ Bench RDM testers today are either expensive closed boxes or a USB dongle + PC a
 pio run -e pico_plus_2w -t upload      # auto-resets into BOOTSEL
 ```
 Serial console 115200 (assert DTR — the RP2350 USB CDC gates output on it).
+
+## License
+MIT — see [LICENSE](LICENSE).

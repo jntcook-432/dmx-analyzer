@@ -686,7 +686,8 @@ async function applyFuzz(){ const body=fuzzBody();
 function clearFuzz(){ ['fz-drop','fz-late','fz-csum','fz-mute','fz-runt','fz-baud'].forEach(id=>$('#'+id).checked=false); applyFuzz(); }
 
 // ---- log feed from device (or synthetic in demo) ----
-async function pollLog(){ try{ const ls=await api('/api/log'); ls.forEach(e=>logAdd(e.cls||'dub',e.txt)); }catch(e){} }
+async function pollLog(){ if(activeTab!=='dash'&&activeTab!=='mon') return;   // only the tabs that show it
+  try{ const ls=await api('/api/log'); ls.forEach(e=>logAdd(e.cls||'dub',e.txt)); }catch(e){} }
 
 // ================= live bus: DMX channel view + decoded packet log =================
 const dmxState={vals:new Uint8Array(512),sc:0,hz:0,fe:0,sig:false,view:'bars',hover:-1};
@@ -783,6 +784,7 @@ function demoCapPush(){ demoCapT++; if(demoCapT%7) return; capSeq++;
 
 // ---- main loop ----
 let tick=0; const pageT0=performance.now();
+let lastOkT=0, everOk=false;   // for the offline-banner debounce (only show after a sustained outage)
 let cacheS=null, cacheFx=null;
 async function pollFast(){
   let s=cacheS,m;
@@ -790,11 +792,17 @@ async function pollFast(){
     const need = (tick%SLOW_EVERY===0) || !cacheS;
     const reqs=[api('/api/metrics')];
     if(need){ reqs.push(api('/api/status')); reqs.push(api('/api/fixtures')); }
-    const res=await Promise.all(reqs); DEMO=false;
+    const res=await Promise.all(reqs); lastOkT=performance.now(); everOk=true; DEMO=false;
     m=res[0]; if(need){ cacheS=s=res[1]; cacheFx=res[2]; }
-  }catch(e){ DEMO=true; s=cacheS=demoStatus(); m=demoMetrics(); if(!cacheFx)cacheFx=demoFixtures(); }
+  }catch(e){
+    // A single dropped poll (the tiny embedded web server can't always answer every request in a
+    // burst) shouldn't flash "device not reachable". Only fall back to demo after a sustained
+    // outage; a brief hiccup just keeps the last good frame on screen.
+    if(everOk && performance.now()-lastOkT < 2500) return;
+    DEMO=true; s=cacheS=demoStatus(); m=demoMetrics(); if(!cacheFx)cacheFx=demoFixtures();
+  }
   if(!s){ s=demoStatus(); }
-  if(tick%SLOW_EVERY===0){ renderStatus(s); renderFixtures(cacheFx); loadWifi();
+  if(tick%SLOW_EVERY===0){ renderStatus(s); renderFixtures(cacheFx); if(activeTab==='set') loadWifi();
     const db=$('#dev-body');
     if(m.devices&&m.devices.length){ db.innerHTML=m.devices.map(d=>'<tr><td class="mono">'+d.uid+'</td><td>'+(d.address||'—')+'</td><td>'+(d.model||'—')+'</td></tr>').join(''); } }
   renderMetrics(s,m);
@@ -811,7 +819,7 @@ window.addEventListener('resize',()=>requestAnimationFrame(()=>{drawAllCharts();
   $$('.cap-f').forEach(c=>c.onchange=renderCap);
 })();
 pollFast(); setInterval(pollFast,POLL_MS); setInterval(pollLog,750);
-setInterval(pollDmx,100); setInterval(pollCap,500);
+setInterval(pollDmx,200); setInterval(pollCap,1000);   // gentler cadence so the little web server keeps up
 </script>
 </body>
 </html>
