@@ -135,6 +135,11 @@ static int mutedCount() { int c=0; const int n=g_fixCount; for (int i=0;i<n;i++)
 
 // --- shared state (core 1 writes, core 0 reads) ------------------------------
 static volatile uint32_t g_frames = 0, g_rdmSeen = 0, g_lastActivityMs = 0, g_lastRdmMs = 0, g_rxBytes = 0, g_rxBadCsum = 0;
+// True idle-bus noise: bytes the receiver produces while NO valid DMX/RDM frame is flowing. g_rxBytes
+// counts every received byte, so it can't tell real DMX/RDM traffic (~20k B/s of live DMX!) from actual
+// noise. g_lastFrameMs is stamped on each valid frame; a byte that arrives when the bus has been quiet
+// of frames for a while is genuine electrical noise. This is what the dashboard "idle noise" tile wants.
+static volatile uint32_t g_noiseBytes = 0, g_lastFrameMs = 0;
 static volatile uint32_t g_respCount = 0, g_getCount = 0, g_setCount = 0, g_nackCount = 0;
 // S3 RX-loss metric: controller re-asks the SAME branch it just got a reply for = it
 // dropped our (spec-compliant) response. Ground truth for "does the S3 catch every response".
@@ -474,7 +479,7 @@ static void anPublishDmx(uint32_t slots) {
   uint16_t ch = slots ? (uint16_t)(slots - 1) : 0; if (ch > 512) ch = 512;
   g_dmxSC = g_dmxBuild[0];
   for (uint16_t i = 0; i < ch; i++) g_dmxVals[i] = g_dmxBuild[i + 1];
-  g_dmxChans = ch; g_dmxSeq++;
+  g_dmxChans = ch; g_dmxSeq++; g_lastFrameMs = millis();   // a real DMX frame = bus not idle
   const uint32_t now = millis();
   if (now - g_dmxLastCapMs >= 1000) {          // (already known to be a DMX frame here)
     g_dmxLastCapMs = now;
@@ -712,7 +717,7 @@ static void handleRdm(const uint8_t* f, int n) {
   const uint8_t  cc  = f[20];
   const uint16_t pid = ((uint16_t)f[21]<<8) | f[22];
   for (int i=0;i<6;i++) g_ctrlUid[i] = f[9+i];
-  g_rdmSeen++; g_lastCC = cc; g_lastPID = pid; g_lastRdmMs = millis();
+  g_rdmSeen++; g_lastCC = cc; g_lastPID = pid; g_lastRdmMs = millis(); g_lastFrameMs = g_lastRdmMs;
   const int nf = g_fixCount;
 
   if (cc == CC_DISC) {
@@ -825,9 +830,11 @@ void setup1() { while (!g_pioReady) delay(1); }
 void loop1() {
   if (!g_pioReady) return;
   static uint8_t frame[64]; static int fidx = 0;    // RDM requests are <= ~40 bytes
+  const bool busQuiet = (millis() - g_lastFrameMs) > 300;   // no valid DMX/RDM frame recently
   while (!pio_sm_is_rx_fifo_empty(g_pio, RX_SM)) {
     const uint8_t b = pio_sm_get(g_pio, RX_SM) >> 24;
     g_rxBytes++;
+    if (busQuiet) g_noiseBytes++;                   // bytes on a frame-quiet bus = genuine noise
     if (fidx == 0) {
       if (b == RDM_SC) frame[fidx++] = b;                          // only start on 0xCC
     } else if (fidx == 1) {
@@ -986,7 +993,7 @@ static void handleMetrics() {
   j += "\"get\":" + String((unsigned long)g_getCount) + ",\"set\":" + String((unsigned long)g_setCount) + ",";
   j += "\"nack\":" + String((unsigned long)g_nackCount) + ",\"reAsk\":" + String((unsigned long)g_ctrlReAsk) + ",";
   j += "\"badCsum\":" + String((unsigned long)g_rxBadCsum) + ",\"rxStall\":" + String((int)((fd>>RX_SM)&1)) + ",";
-  j += "\"rxBytes\":" + String((unsigned long)g_rxBytes) + ",";
+  j += "\"rxBytes\":" + String((unsigned long)g_rxBytes) + ",\"noiseBytes\":" + String((unsigned long)g_noiseBytes) + ",";
   j += "\"vdiff\":" + String(g_vdiff) + ",\"vpp\":" + String(g_vpp) + ",";
   // DMX line analyzer (issue #64): framing errors + frame timing, Swisson-style.
   const uint32_t anEl = millis() - g_anResetMs;

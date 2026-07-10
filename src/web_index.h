@@ -172,8 +172,8 @@ table.fx td,table.fx th{padding:.35rem .6rem;font-size:.87rem}
       </div>
       <div class="col-lg-5">
         <div class="card mb-3"><div class="card-header">Bus health</div><div class="card-body">
-          <div class="d-flex justify-content-between align-items-center mb-2" title="Idle-bus RX noise. Should be ~0 on a clean bus. Wiggle wiring to minimise.">
-            <span>Idle bus noise <span class="text-secondary small">(wiggle test)</span></span>
+          <div class="d-flex justify-content-between align-items-center mb-2" title="Bytes the receiver produces while the bus is frame-quiet (real DMX/RDM traffic is excluded). Should stay ~0 even while DMX is running; non-zero = electrical noise / weak fail-safe bias.">
+            <span>Idle bus noise <span class="text-secondary small">(frames excluded)</span></span>
             <span id="hb-noise" class="fs-5 mono">—</span></div>
           <div class="d-flex justify-content-between align-items-center mb-2" title="Analog A-B on the 485 lines via ADC (needs the 2:1 divider taps on A0/A1). Idle should be ~+300mV with low noise.">
             <span>A-B line (analog)</span>
@@ -546,7 +546,7 @@ function pct(n,d){ return d>0?Math.round(100*n/d):0; }
 function setBar(id,val,warnAt,badAt){const b=$(id);b.className='bar'+(val<=badAt?' bad':val<=warnAt?' warn':'');b.querySelector('span').style.width=val+'%';}
 
 let prevReq=0, prevResp=0, lastT=performance.now();
-let prevRxB=null, lastRxT=performance.now();
+let prevNoiseB=null, lastRxT=performance.now();
 function renderStatus(s){
   $('#c-bus').textContent=s.bus.state; $('#busdot').className='dot '+(s.bus.state==='idle'?'off':'on');
   $('#c-fix').textContent=s.fixtures; $('#pip-fix').textContent=s.fixtures;
@@ -575,11 +575,11 @@ function renderMetrics(s,m){
   $('#dash-fe-cur').textContent=(m.anFramingPerMin||0).toFixed(1);
   $('#dash-fe-cur').style.color=(m.anFramingErr>0)?CSS('--lux-magenta'):CSS('--lux-green');
   // idle-bus noise (wiggle test)
-  if(m.rxBytes!=null){ const nn=performance.now();
-    if(prevRxB!=null){ const rate=Math.max(0,Math.round((m.rxBytes-prevRxB)/((nn-lastRxT)/1000)));
+  if(m.noiseBytes!=null){ const nn=performance.now();
+    if(prevNoiseB!=null){ const rate=Math.max(0,Math.round((m.noiseBytes-prevNoiseB)/((nn-lastRxT)/1000)));
       const el=$('#hb-noise'); el.textContent=rate+' B/s';
       el.style.color = rate<50?CSS('--lux-green') : rate<2000?CSS('--lux-amber'):CSS('--lux-magenta'); }
-    prevRxB=m.rxBytes; lastRxT=nn; }
+    prevNoiseB=m.noiseBytes; lastRxT=nn; }
   if(m.vdiff!=null){ const el=$('#hb-mv'); el.textContent=m.vdiff+' mV idle, '+m.vpp+' mVpp';
     el.style.color = (m.vdiff>250 && m.vpp<120)?CSS('--lux-green') : (m.vdiff>200)?CSS('--lux-amber'):CSS('--lux-magenta'); }
   const integ=100-corr; const catch_=100-pct(m.reAsk,Math.max(1,m.resp));
