@@ -90,23 +90,72 @@ static const uint16_t PID_DEVICE_MODEL_DESCRIPTION = 0x0080, PID_MANUFACTURER_LA
 static const uint16_t PID_SOFTWARE_VERSION_LABEL = 0x00C0, PID_DMX_START_ADDRESS = 0x00F0;
 static const uint16_t PID_IDENTIFY_DEVICE = 0x1000;
 static const uint16_t PID_SENSOR_DEFINITION = 0x0200, PID_SENSOR_VALUE = 0x0201;
+static const uint16_t PID_DEVICE_LABEL = 0x0082;
+static const uint16_t PID_DMX_PERSONALITY = 0x00E0, PID_DMX_PERSONALITY_DESCRIPTION = 0x00E1;
 static const uint16_t NR_UNKNOWN_PID = 0x0000, NR_DATA_OUT_OF_RANGE = 0x0001;
+
+// RDM sensor types / units (E1.20) used by the fixture profiles below.
+enum { ST_TEMP=0x00, ST_VOLT=0x01, ST_CURR=0x02, ST_FREQ=0x03, ST_POWER=0x05, ST_FAN=0x22 };
+enum { SU_NONE=0, SU_C=1, SU_V=2, SU_A=5, SU_HZ=8, SU_W=13 };
+
+// A fixture profile: model description, ids, DMX personalities (each its own footprint) and a set
+// of realistic sensors. Values are the sensor's native tenths (temp/volts/amps) or raw (fan rpm).
+struct SensorDef { uint8_t type, unit; const char* desc; int16_t nominal, swing, rmin, rmax; };
+struct PersDef   { uint16_t footprint; const char* desc; };
+struct Profile   { const char* model; uint16_t modelId, category;
+                   const PersDef* pers; uint8_t persCount; const SensorDef* sensors; uint8_t sensorCount; };
+
+static const PersDef PERS_PAR[]   = {{7,"7ch RGBWA+UV"},{4,"4ch RGBW"},{3,"3ch RGB"},{1,"1ch Dimmer"}};
+static const PersDef PERS_WASH[]  = {{15,"15ch Extended"},{8,"8ch Standard"},{4,"4ch RGBW"}};
+static const PersDef PERS_SPOT[]  = {{24,"24ch Extended"},{16,"16ch Standard"}};
+static const PersDef PERS_MOVER[] = {{32,"32ch Extended"},{20,"20ch Standard"},{16,"16ch Basic"}};
+static const PersDef PERS_STROBE[]= {{2,"2ch Speed+Dim"},{1,"1ch Intensity"}};
+static const PersDef PERS_BAR[]   = {{36,"36ch Pixel"},{12,"12ch Segment"},{3,"3ch RGB"}};
+static const PersDef PERS_BEAM[]  = {{18,"18ch Extended"},{14,"14ch Standard"}};
+static const PersDef PERS_BLIND[] = {{4,"4-cell"},{2,"2-cell"},{1,"Master"}};
+
+// Values are whole units (C, V, A, W, RPM) so the controller shows them cleanly as-is.
+static const SensorDef SENS_PAR[]   = {{ST_TEMP,SU_C,"LED Temperature",42,6,-20,90},{ST_VOLT,SU_V,"Supply Voltage",230,8,0,260}};
+static const SensorDef SENS_WASH[]  = {{ST_TEMP,SU_C,"LED Temperature",48,8,-20,90},{ST_FAN,SU_NONE,"Fan Speed",2400,400,0,6000},{ST_VOLT,SU_V,"Supply Voltage",230,6,0,260}};
+static const SensorDef SENS_SPOT[]  = {{ST_TEMP,SU_C,"Lamp Temperature",65,9,-20,120},{ST_TEMP,SU_C,"Base Temperature",38,4,-20,90},{ST_FAN,SU_NONE,"Head Fan",3600,600,0,8000},{ST_VOLT,SU_V,"Supply Voltage",230,7,0,260}};
+static const SensorDef SENS_MOVER[] = {{ST_TEMP,SU_C,"Head Temperature",56,8,-20,120},{ST_FAN,SU_NONE,"Fan 1",3000,500,0,8000},{ST_FAN,SU_NONE,"Fan 2",2800,500,0,8000},{ST_VOLT,SU_V,"Supply Voltage",230,6,0,260}};
+static const SensorDef SENS_STROBE[]= {{ST_TEMP,SU_C,"Tube Temperature",70,12,-20,150},{ST_CURR,SU_A,"Draw Current",3,1,0,16}};
+static const SensorDef SENS_BAR[]   = {{ST_TEMP,SU_C,"Strip Temperature",44,6,-20,90},{ST_POWER,SU_W,"Power Draw",85,15,0,400}};
+static const SensorDef SENS_BEAM[]  = {{ST_TEMP,SU_C,"Lamp Temperature",72,10,-20,150},{ST_FAN,SU_NONE,"Cooling Fan",4200,700,0,9000},{ST_VOLT,SU_V,"Supply Voltage",230,7,0,260}};
+static const SensorDef SENS_BLIND[] = {{ST_TEMP,SU_C,"Lamp Temperature",52,7,-20,120},{ST_CURR,SU_A,"Draw Current",5,1,0,20}};
+
+#define PROF_PS(p) p, (uint8_t)(sizeof(p)/sizeof(p[0]))
+static const Profile PROFILES[] = {
+  {"LX Par 4",    0x0101, 0x0500, PROF_PS(PERS_PAR),   PROF_PS(SENS_PAR)},
+  {"LX Wash 8",   0x0102, 0x0500, PROF_PS(PERS_WASH),  PROF_PS(SENS_WASH)},
+  {"LX Spot 16",  0x0103, 0x0102, PROF_PS(PERS_SPOT),  PROF_PS(SENS_SPOT)},   // moving mirror
+  {"LX Mover 32", 0x0104, 0x0101, PROF_PS(PERS_MOVER), PROF_PS(SENS_MOVER)},  // moving yoke
+  {"LX Strobe",   0x0105, 0x0500, PROF_PS(PERS_STROBE),PROF_PS(SENS_STROBE)},
+  {"LX Bar 12",   0x0106, 0x0500, PROF_PS(PERS_BAR),   PROF_PS(SENS_BAR)},
+  {"LX Beam",     0x0107, 0x0101, PROF_PS(PERS_BEAM),  PROF_PS(SENS_BEAM)},   // moving yoke
+  {"LX Blinder",  0x0108, 0x0500, PROF_PS(PERS_BLIND), PROF_PS(SENS_BLIND)},
+};
+static const int NPROFILES = (int)(sizeof(PROFILES)/sizeof(PROFILES[0]));
+#define MAXSENS 4
+static const char* POS[] = {"Front","Mid","Back","Left","Right","Truss A","Truss B","Floor"};
 
 // --- Virtual fixtures --------------------------------------------------------
 static const int MAXFIX = 200;
+struct SensorRt { int16_t present, lowest, highest, recorded; };   // live per-sensor state
 struct Fixture {
   uint8_t  uid[6];
   uint16_t address; uint16_t footprint;
   uint16_t modelId; uint16_t category;
   uint8_t  persCur; uint8_t persCount;
+  uint8_t  profileIdx;
   const char* model;
+  char     label[33];              // DEVICE_LABEL (settable)
+  SensorRt sensor[MAXSENS];        // drifting sensor values with tracked min/max
   volatile bool muted;
   volatile bool identify;
 };
 static Fixture g_fix[MAXFIX];
 static volatile int g_fixCount = 64;
-static const char* MODELS[] = { "LX Par 4", "LX Wash 8", "LX Spot 16", "LX Mover 32",
-                                "LX Strobe", "LX Bar 12", "LX Beam", "LX Blinder" };
 
 static int  uidcmp(const uint8_t* a, const uint8_t* b) { for (int i=0;i<6;i++) if (a[i]!=b[i]) return a[i]<b[i]?-1:1; return 0; }
 static bool inRange(const uint8_t* u, const uint8_t* lo, const uint8_t* hi) { return uidcmp(u,lo)>=0 && uidcmp(u,hi)<=0; }
@@ -121,15 +170,42 @@ static void genFixtures(int n) {
     if (h == 0xFFFFFFFFu) h = 0xFFFFFFFEu;               // avoid manufacturer-broadcast dev id
     g_fix[i].uid[0] = 0x4C; g_fix[i].uid[1] = 0x58;      // manufacturer "LX"
     g_fix[i].uid[2] = h >> 24; g_fix[i].uid[3] = h >> 16; g_fix[i].uid[4] = h >> 8; g_fix[i].uid[5] = h;
-    g_fix[i].footprint = 1 + (i % 32);
-    g_fix[i].address   = 1 + ((i * 17) % 500);
-    g_fix[i].modelId   = 0x0100 + (i % 8);
-    g_fix[i].category  = 0x0500;
-    g_fix[i].persCur   = 1; g_fix[i].persCount = 1 + (i % 4);
-    g_fix[i].model     = MODELS[i % (int)(sizeof(MODELS)/sizeof(MODELS[0]))];
-    g_fix[i].muted     = false; g_fix[i].identify = false;
+    uint8_t pi = (uint8_t)(i % NPROFILES);
+    const Profile& p = PROFILES[pi];
+    g_fix[i].profileIdx = pi;
+    g_fix[i].persCur    = 1;                 g_fix[i].persCount = p.persCount;
+    g_fix[i].footprint  = p.pers[0].footprint;
+    g_fix[i].modelId    = p.modelId;         g_fix[i].category  = p.category;
+    g_fix[i].model      = p.model;
+    g_fix[i].address    = 1 + ((i * 17) % 500);
+    snprintf(g_fix[i].label, sizeof(g_fix[i].label), "%s %d", POS[i % 8], 1 + i / 8);
+    for (int s = 0; s < p.sensorCount && s < MAXSENS; s++) {
+      int16_t nom = p.sensors[s].nominal;
+      g_fix[i].sensor[s].present  = nom; g_fix[i].sensor[s].lowest = nom;
+      g_fix[i].sensor[s].highest  = nom; g_fix[i].sensor[s].recorded = nom;
+    }
+    g_fix[i].muted = false; g_fix[i].identify = false;
   }
   g_fixCount = n;
+}
+
+// Drift every fixture's sensors around their nominal once a second, tracking min/max (and
+// "recorded" = the latest). Gives the controller live, believable readings that actually move.
+static void sensorTick() {
+  const int n = g_fixCount;
+  for (int i = 0; i < n; i++) {
+    const Profile& p = PROFILES[g_fix[i].profileIdx];
+    for (int s = 0; s < p.sensorCount && s < MAXSENS; s++) {
+      const SensorDef& d = p.sensors[s];
+      int16_t v = (int16_t)(d.nominal + (int)random(2 * d.swing + 1) - d.swing);
+      if (v < d.rmin) v = d.rmin;
+      if (v > d.rmax) v = d.rmax;
+      SensorRt& rt = g_fix[i].sensor[s];
+      rt.present = v; rt.recorded = v;
+      if (v < rt.lowest)  rt.lowest = v;
+      if (v > rt.highest) rt.highest = v;
+    }
+  }
 }
 static int mutedCount() { int c=0; const int n=g_fixCount; for (int i=0;i<n;i++) if (g_fix[i].muted) c++; return c; }
 
@@ -617,6 +693,7 @@ static void handleGetSet(const uint8_t* f, uint8_t cc, uint16_t pid, Fixture* fx
   const uint8_t tn = f[15];
   const uint8_t* ctrl = (const uint8_t*)g_ctrlUid;
   const uint8_t respCc = (cc == CC_GET) ? CC_GET_RESP : CC_SET_RESP;
+  const Profile& p = PROFILES[fx->profileIdx];
 
   if (cc == CC_GET) {
     g_getCount++;
@@ -631,7 +708,7 @@ static void handleGetSet(const uint8_t* f, uint8_t cc, uint16_t pid, Fixture* fx
         d[k++]=fx->persCur; d[k++]=fx->persCount;                  // personality current/count
         d[k++]=fx->address>>8; d[k++]=fx->address;                 // DMX start address
         d[k++]=0x00; d[k++]=0x00;                                  // sub-device count
-        d[k++]=0x01;                                              // sensor count (1 simulated temp sensor)
+        d[k++]=p.sensorCount;                                      // sensor count (from the profile)
         sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, 19); return;
       }
       case PID_SOFTWARE_VERSION_LABEL: {
@@ -656,41 +733,59 @@ static void handleGetSet(const uint8_t* f, uint8_t cc, uint16_t pid, Fixture* fx
       }
       case PID_SUPPORTED_PARAMETERS: {
         const uint16_t pids[] = { PID_DEVICE_MODEL_DESCRIPTION, PID_MANUFACTURER_LABEL,
+                                  PID_DEVICE_LABEL, PID_DMX_PERSONALITY, PID_DMX_PERSONALITY_DESCRIPTION,
                                   PID_DMX_START_ADDRESS, PID_IDENTIFY_DEVICE,
                                   PID_SENSOR_DEFINITION, PID_SENSOR_VALUE };
-        uint8_t d[32]; int k=0;
+        uint8_t d[48]; int k=0;
         for (unsigned i=0;i<sizeof(pids)/sizeof(pids[0]);i++){ d[k++]=pids[i]>>8; d[k++]=pids[i]; }
         sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, k); return;
       }
+      case PID_DEVICE_LABEL: {
+        const char* s = fx->label; uint8_t d[32]; int n=0; while (s[n] && n<32){d[n]=s[n];n++;}
+        sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, n); return;
+      }
+      case PID_DMX_PERSONALITY: {
+        const uint8_t d[2] = { fx->persCur, fx->persCount };   // current + total
+        sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, 2); return;
+      }
+      case PID_DMX_PERSONALITY_DESCRIPTION: {
+        const uint8_t which = f[24];                            // GET PD = 1-byte personality (1-based)
+        if (which < 1 || which > p.persCount) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
+        const PersDef& pd = p.pers[which-1];
+        uint8_t d[36]; int k=0;
+        d[k++]=which;                                           // personality requested
+        d[k++]=pd.footprint>>8; d[k++]=pd.footprint;            // slots this personality uses
+        const char* s = pd.desc; int n=0; while (s[n] && k<35){ d[k++]=s[n]; n++; }
+        sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, k); return;
+      }
       case PID_SENSOR_DEFINITION: {
-        // GET PD = 1 byte sensor number. We expose exactly one sensor (#0), a temperature probe.
-        const uint8_t sensor = f[24];
-        if (sensor != 0) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
-        const char* s = "Temperature"; uint8_t d[32]; int k=0;
-        d[k++]=0x00;                 // sensor number
-        d[k++]=0x00;                 // type: TEMPERATURE
-        d[k++]=0x01;                 // unit: CENTIGRADE
-        d[k++]=0x00;                 // prefix: NONE
-        d[k++]=0xFF; d[k++]=0x38;    // range min = -200 (=-20.0 C)
-        d[k++]=0x01; d[k++]=0xF4;    // range max =  500 (= 50.0 C)
-        d[k++]=0x00; d[k++]=0x64;    // normal min = 100 (= 10.0 C)
-        d[k++]=0x01; d[k++]=0x2C;    // normal max = 300 (= 30.0 C)
-        d[k++]=0x00;                 // recorded/lowest-highest support: none
-        int n=0; while (s[n] && k<32){ d[k++]=s[n]; n++; }
+        const uint8_t sn = f[24];                               // GET PD = sensor number
+        if (sn >= p.sensorCount) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
+        const SensorDef& sd = p.sensors[sn];
+        int16_t nlo = sd.nominal - sd.swing, nhi = sd.nominal + sd.swing;
+        uint8_t d[40]; int k=0;
+        d[k++]=sn;                                              // sensor number
+        d[k++]=sd.type;                                         // type
+        d[k++]=sd.unit;                                         // unit
+        d[k++]=0x00;                                            // prefix: none
+        d[k++]=sd.rmin>>8; d[k++]=(uint8_t)sd.rmin;             // range min
+        d[k++]=sd.rmax>>8; d[k++]=(uint8_t)sd.rmax;             // range max
+        d[k++]=nlo>>8;     d[k++]=(uint8_t)nlo;                 // normal min
+        d[k++]=nhi>>8;     d[k++]=(uint8_t)nhi;                 // normal max
+        d[k++]=0x03;                                            // supports lowest/highest + recorded
+        const char* s = sd.desc; int n=0; while (s[n] && k<40){ d[k++]=s[n]; n++; }
         sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, k); return;
       }
       case PID_SENSOR_VALUE: {
-        const uint8_t sensor = f[24];
-        if (sensor != 0) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
-        // Simulate a live value that drifts each second (and differs per fixture) so a poller
-        // can see it move: 20.0 C .. 34.9 C. Value is tenths of a degree, signed.
-        int16_t v = (int16_t)(200 + ((millis()/1000 + fx->address) % 150));
+        const uint8_t sn = f[24];
+        if (sn >= p.sensorCount) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
+        const SensorRt& rt = fx->sensor[sn];
         uint8_t d[9]; int k=0;
-        d[k++]=0x00;                       // sensor number
-        d[k++]=v>>8; d[k++]=(uint8_t)v;    // present value
-        d[k++]=0x00; d[k++]=0x64;          // lowest detected  = 10.0 C
-        d[k++]=0x01; d[k++]=0x90;          // highest detected = 40.0 C
-        d[k++]=v>>8; d[k++]=(uint8_t)v;    // recorded value
+        d[k++]=sn;                                              // sensor number
+        d[k++]=rt.present>>8;  d[k++]=(uint8_t)rt.present;      // present value
+        d[k++]=rt.lowest>>8;   d[k++]=(uint8_t)rt.lowest;       // lowest detected
+        d[k++]=rt.highest>>8;  d[k++]=(uint8_t)rt.highest;      // highest detected
+        d[k++]=rt.recorded>>8; d[k++]=(uint8_t)rt.recorded;     // recorded value
         sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, d, k); return;
       }
       default: sendNack(ctrl, fx, tn, respCc, pid, NR_UNKNOWN_PID); return;
@@ -705,6 +800,19 @@ static void handleGetSet(const uint8_t* f, uint8_t cc, uint16_t pid, Fixture* fx
       }
       case PID_IDENTIFY_DEVICE: {
         fx->identify = (f[24] != 0);
+        sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, NULL, 0); return;
+      }
+      case PID_DEVICE_LABEL: {
+        int pdl = f[23]; if (pdl > 32) pdl = 32;               // SET PD = new label string
+        int j=0; for (; j < pdl; j++) fx->label[j] = f[24+j];
+        fx->label[j] = 0;
+        sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, NULL, 0); return;
+      }
+      case PID_DMX_PERSONALITY: {
+        const uint8_t np = f[24];                              // SET PD = new personality (1-based)
+        if (np < 1 || np > p.persCount) { sendNack(ctrl, fx, tn, respCc, pid, NR_DATA_OUT_OF_RANGE); return; }
+        fx->persCur   = np;
+        fx->footprint = p.pers[np-1].footprint;                // footprint follows the personality
         sendRdmResponse(ctrl, fx, tn, RESP_ACK, respCc, pid, NULL, 0); return;
       }
       default: sendNack(ctrl, fx, tn, respCc, pid, NR_UNKNOWN_PID); return;
@@ -1253,6 +1361,8 @@ void loop() {
     Serial.printf("[hb] rxBytes=%lu rdmReq=%lu resp=%lu reAsk=%lu\n",
       (unsigned long)g_rxBytes, (unsigned long)g_rdmSeen, (unsigned long)g_respCount, (unsigned long)g_ctrlReAsk);
   }
+  static uint32_t st = 0;
+  if (millis() - st >= 1000) { st = millis(); sensorTick(); }
   static uint32_t lp = 0;
   if (millis() - lp >= 3000) {
     lp = millis();

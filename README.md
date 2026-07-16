@@ -6,8 +6,8 @@ tool that's better than anything on the market: put a whole rig's worth of virtu
 fixtures on one RS485 bus, behave (and misbehave) like real hardware, and measure exactly how
 a controller — specifically LuxDMX's ESP32-S3 — copes.
 
-> Prototyping now, built as a real product. Spun out of the [LuxDMX](https://github.com/tombueng/LuxDMX)
-> project into its own repo.
+> Prototyping now, built as a real product. Lives in this `dmx-analyzer/` subfolder so it can be pulled
+> out into its own repo later.
 
 ## Why RP2350
 PIO gives exact 250 kBaud break / MAB / turnaround (and can mangle it on demand), which an MCU
@@ -117,6 +117,3 @@ Bench RDM testers today are either expensive closed boxes or a USB dongle + PC a
 pio run -e pico_plus_2w -t upload      # auto-resets into BOOTSEL
 ```
 Serial console 115200 (assert DTR — the RP2350 USB CDC gates output on it).
-
-## License
-MIT — see [LICENSE](LICENSE).
